@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06181c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>KOI POND — Japanese Zen Pond</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230b2b31'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23d8502f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="pond" aria-label="บ่อปลาคาร์ปแบบโต้ตอบได้ แตะน้ำเพื่อสร้างคลื่น แตะปลาเพื่อดูข้อมูล"></canvas>
+<canvas id="rain" hidden aria-hidden="true"></canvas>
+
+<header class="brand ui">
+  <h1>KOI POND</h1>
+  <p>Japanese Zen Pond</p>
+  <p id="visitors" aria-live="polite"></p>
+</header>
+
+<nav class="tools" aria-label="เครื่องมือ">
+  <button id="soundBtn" class="icon ui" aria-pressed="false" aria-label="เปิดหรือปิดเสียง" title="เสียง (M)">
+    <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="m16.5 9.5 5 5m0-5-5 5"/></svg>
+  </button>
+  <button id="settingsBtn" class="icon ui" aria-expanded="false" aria-label="ตั้งค่า" title="ตั้งค่า (S)">
+    <svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+  </button>
+  <button id="fullBtn" class="icon" aria-label="เต็มหน้าจอ" title="เต็มหน้าจอ (G)">
+    <svg viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
+  </button>
+</nav>
+
+<section id="settings" class="panel" hidden aria-label="การตั้งค่า">
+  <div class="head"><h2>เมนูปรับแต่ง</h2><button id="closeSettings" class="x" aria-label="ปิด">×</button></div>
+  <h3>ช่วงเวลา</h3><div class="chips"><button type="button" data-time="morning" aria-pressed="false">เช้า</button><button type="button" data-time="noon" aria-pressed="false">กลางวัน</button><button type="button" data-time="evening" aria-pressed="false">เย็น</button><button type="button" data-time="night" aria-pressed="false">กลางคืน</button></div>
+  <h3>สภาพอากาศ</h3><div class="chips"><button type="button" data-sky="clear" aria-pressed="false">แจ่มใส</button><button type="button" data-sky="cloudy" aria-pressed="false">เมฆมาก</button><button type="button" data-sky="rain" aria-pressed="false">ฝนตก</button><button type="button" data-sky="mist" aria-pressed="false">หมอก</button></div>
+  <label>คุณภาพกราฟิก
+    <select id="quality"><option value="auto">อัตโนมัติ</option><option value="0">ต่ำ</option><option value="1">กลาง</option><option value="2">สูง</option><option value="3">4K (เครื่องแรง)</option></select>
+  </label>
+  <label>จำนวนปลา <output id="countOut"></output><input id="count" type="range" min="3" max="24" step="1"></label>
+  <label>ความแรงของคลื่น <input id="ripple" type="range" min="0.3" max="2" step="0.1" value="1"></label>
+  <label>ระดับเสียง <input id="volume" type="range" min="0" max="1" step="0.05" value="0.6"></label>
+  <label class="check"><input id="showFps" type="checkbox"> แสดง FPS</label>
+  <button id="recolorBtn" class="pill">สุ่มสีปลาใหม่ทั้งบ่อ</button>
+  <button id="hideBtn" class="pill">ซ่อนเมนูทั้งหมด</button>
+  <p class="keys">F ให้อาหาร · L ใบไม้ร่วง · R รีเซ็ต · M เสียง · S ตั้งค่า · H ซ่อนเมนู · G เต็มจอ · +/− ซูม · ลูกศร หมุน</p>
+</section>
+
+<aside id="fishCard" class="panel" hidden aria-live="polite">
+  <div class="head"><h2 id="fishName"></h2><button id="closeFish" class="x" aria-label="ปิด">×</button></div>
+  <p id="fishVariety" class="variety"></p>
+  <p id="fishDesc"></p>
+  <p id="fishMeta" class="meta"></p>
+  <h3>เปลี่ยนสีปลาตัวนี้</h3>
+  <div id="swatches" class="swatches"></div>
+  <div class="custom">
+    <label>สีพื้น <input type="color" id="color1" value="#f2eee2"></label>
+    <label>สีลาย <input type="color" id="color2" value="#6a3fd0"></label>
+  </div>
+</aside>
+
+<footer class="dock ui">
+  <div class="count"><b id="fishCount">0</b><span>ตัวในบ่อ</span></div>
+  <button id="feedBtn" class="pill primary">ให้อาหาร</button>
+  <button id="leafBtn" class="pill">ใบไม้ร่วง</button>
+  <button id="resetBtn" class="pill">รีเซ็ตมุม</button>
+  <button id="menuBtn" class="pill">เมนู</button>
+</footer>
+
+<div id="toast" role="status"></div>
+<div id="fps" hidden>กำลังวัด FPS…</div>
+<div id="loading"><div class="ring"></div><p id="loadText">กำลังเตรียมบ่อปลา…</p></div>
+<noscript><p style="color:#fff;padding:2rem">กรุณาเปิดใช้ JavaScript</p></noscript>
+
+<script src="gl.js"></script>
+<script src="pond.js"></script>
+<script src="trees.js"></script>
+<script src="water.js"></script>
+<script src="fish.js"></script>
+<script src="audio.js"></script>
+<script src="interaction.js"></script>
+<script src="weather.js"></script>
+<script src="main.js"></script>
+<script src="visitors.js"></script>
+</body>
+</html>
