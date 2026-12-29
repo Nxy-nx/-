@@ -33,19 +33,43 @@
 </nav>
 
 <section id="settings" class="panel" hidden aria-label="การตั้งค่า">
-  <div class="head"><h2>เมนูปรับแต่ง</h2><button id="closeSettings" class="x" aria-label="ปิด">×</button></div>
-  <h3>ช่วงเวลา</h3><div class="chips"><button type="button" data-time="morning" aria-pressed="false">เช้า</button><button type="button" data-time="noon" aria-pressed="false">กลางวัน</button><button type="button" data-time="evening" aria-pressed="false">เย็น</button><button type="button" data-time="night" aria-pressed="false">กลางคืน</button></div>
-  <h3>สภาพอากาศ</h3><div class="chips"><button type="button" data-sky="clear" aria-pressed="false">แจ่มใส</button><button type="button" data-sky="cloudy" aria-pressed="false">เมฆมาก</button><button type="button" data-sky="rain" aria-pressed="false">ฝนตก</button><button type="button" data-sky="mist" aria-pressed="false">หมอก</button></div>
-  <label>คุณภาพกราฟิก
-    <select id="quality"><option value="auto">อัตโนมัติ</option><option value="0">ต่ำ</option><option value="1">กลาง</option><option value="2">สูง</option><option value="3">4K (เครื่องแรง)</option></select>
-  </label>
-  <label>จำนวนปลา <output id="countOut"></output><input id="count" type="range" min="3" max="24" step="1"></label>
-  <label>ความแรงของคลื่น <input id="ripple" type="range" min="0.3" max="2" step="0.1" value="1"></label>
-  <label>ระดับเสียง <input id="volume" type="range" min="0" max="1" step="0.05" value="0.6"></label>
-  <label class="check"><input id="showFps" type="checkbox"> แสดง FPS</label>
-  <button id="recolorBtn" class="pill">สุ่มสีปลาใหม่ทั้งบ่อ</button>
-  <button id="hideBtn" class="pill">ซ่อนเมนูทั้งหมด</button>
-  <p class="keys">F ให้อาหาร · L ใบไม้ร่วง · R รีเซ็ต · M เสียง · S ตั้งค่า · H ซ่อนเมนู · G เต็มจอ · +/− ซูม · ลูกศร หมุน</p>
+  <div class="top">
+    <div class="head">
+      <svg class="crest" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18"/><path d="M10 27c2-9 9-16 19-15-1 3-3 4-5 5 3 4 1 10-5 11-3 1-6 0-9-1zM25 12l6-4-1 7"/></svg>
+      <div class="title"><h2>เมนูปรับแต่ง</h2><p>KOI POND</p></div>
+      <button id="closeSettings" class="x" aria-label="ปิด">×</button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="mood" aria-selected="true">บรรยากาศ</button>
+      <button type="button" role="tab" data-tab="fish" aria-selected="false">สีปลา</button>
+      <button type="button" role="tab" data-tab="system" aria-selected="false">ทั่วไป</button>
+    </div>
+  </div>
+  <div class="page" data-page="mood">
+    <h3>ช่วงเวลา</h3><div class="chips"><button type="button" data-time="morning" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h18M7 17a5 5 0 0 1 10 0M12 4v4M5 10l2 2M19 10l-2 2M5 21h14"/></svg><span>เช้า</span></button><button type="button" data-time="noon" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.500v3M2.5 12h3M18.500 12h3M5.3 5.3l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.3l-2.100 2.100M7.400 16.600l-2.100 2.100"/></svg><span>กลางวัน</span></button><button type="button" data-time="evening" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16h18M7 16a5 5 0 0 1 10 0M12 4v5m-2-2 2 2 2-2M6 20h12"/></svg><span>เย็น</span></button><button type="button" data-time="night" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.500A8 8 0 0 1 9.500 5a8 8 0 1 0 9.500 9.500z"/></svg><span>กลางคืน</span></button></div>
+    <h3>สภาพอากาศ</h3><div class="chips"><button type="button" data-sky="clear" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.500v3M2.5 12h3M18.500 12h3M5.3 5.3l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.3l-2.100 2.100M7.400 16.600l-2.100 2.100"/></svg><span>แจ่มใส</span></button><button type="button" data-sky="cloudy" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15a3.5 3.5 0 0 1 .5-7 5 5 0 0 1 9.4 1.300A3 3 0 0 1 17 15z" transform="translate(0 1)"/></svg><span>เมฆมาก</span></button><button type="button" data-sky="rain" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15a3.5 3.5 0 0 1 .5-7 5 5 0 0 1 9.4 1.300A3 3 0 0 1 17 15z"/><path d="m8 18-1 3m6-3-1 3m6-3-1 3"/></svg><span>ฝนตก</span></button><button type="button" data-sky="mist" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h12M8 11h12M4 15h14M7 19h11"/></svg><span>หมอก</span></button></div>
+    <label>ความแรงของคลื่น <input id="ripple" type="range" min="0.3" max="2" step="0.1" value="1"></label>
+    <label>ระดับเสียง <input id="volume" type="range" min="0" max="1" step="0.05" value="0.6"></label>
+  </div>
+  <div class="page" data-page="fish" hidden>
+    <div class="preview"><canvas id="koiPreview" width="440" height="170" aria-hidden="true"></canvas><p id="koiLabel"></p></div>
+    <h3>เลือกปลา</h3><div id="fishPick" class="fishpick"></div>
+    <h3>ลายและสี</h3><div id="swatches" class="swatches"></div>
+    <div class="custom">
+      <label>สีพื้น <input type="color" id="color1" value="#f2eee2"></label>
+      <label>สีลาย <input type="color" id="color2" value="#6a3fd0"></label>
+    </div>
+    <button id="recolorBtn" class="pill">สุ่มสีใหม่ทั้งบ่อ</button>
+  </div>
+  <div class="page" data-page="system" hidden>
+    <label>คุณภาพกราฟิก
+      <select id="quality"><option value="auto">อัตโนมัติ</option><option value="0">ต่ำ</option><option value="1">กลาง</option><option value="2">สูง</option><option value="3">4K (เครื่องแรง)</option></select>
+    </label>
+    <label>จำนวนปลา <output id="countOut"></output><input id="count" type="range" min="3" max="24" step="1"></label>
+    <label class="check"><input id="showFps" type="checkbox"> แสดง FPS</label>
+    <button id="hideBtn" class="pill">ซ่อนเมนูทั้งหมด</button>
+    <p class="keys">F ให้อาหาร · L ใบไม้ร่วง · R รีเซ็ต · M เสียง · S ตั้งค่า · H ซ่อนเมนู · G เต็มจอ · +/− ซูม · ลูกศร หมุน</p>
+  </div>
 </section>
 
 <aside id="fishCard" class="panel" hidden aria-live="polite">
@@ -53,12 +77,7 @@
   <p id="fishVariety" class="variety"></p>
   <p id="fishDesc"></p>
   <p id="fishMeta" class="meta"></p>
-  <h3>เปลี่ยนสีปลาตัวนี้</h3>
-  <div id="swatches" class="swatches"></div>
-  <div class="custom">
-    <label>สีพื้น <input type="color" id="color1" value="#f2eee2"></label>
-    <label>สีลาย <input type="color" id="color2" value="#6a3fd0"></label>
-  </div>
+  <button id="paintBtn" class="pill primary">เปลี่ยนสีปลาตัวนี้</button>
 </aside>
 
 <footer class="dock ui">

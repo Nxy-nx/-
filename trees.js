@@ -29,7 +29,7 @@ K.Pond.prototype.buildScenery = function (q) {
   };
   const tree = (kind, x, z, h, rad, color, far) => {
     const list = lists[kind === 'white' || kind === 'pink' || kind === 'rose' ? 'sakura' : kind === 'pine' ? 'pine' : 'maple'];
-    const size = (kind === 'pine' ? .55 : list === lists.sakura ? .25 : .32) * (far ? 2.1 : 1);
+    const size = (kind === 'pine' ? .55 : list === lists.sakura ? .25 : .32) * (far ? 2.1 : 1) * K.leafScale(q);
     const density = (kind === 'pine' ? .5 : list === lists.sakura ? 1.7 : 1) * (far ? .24 : 1);
     const colors = COLORS[color];
     tube(trunk, [x, 0, z], [x + R(-.4, .4), h * .55, z + R(-.4, .4)], rad * .13, rad * .09, 8);

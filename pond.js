@@ -20,6 +20,30 @@ function blob(seed, lon, lat, rough) {
   }
   return { pos, idx };
 }
+/* หินขอบบ่อ: ผิวขรุขระหลายความถี่ + หน้าตัดเรียบแบบหินแตก (คำนวณครั้งเดียวตอนสร้าง) */
+function rock(seed, lon, lat) {
+  const g = blob(seed, lon, lat, .45), r = K.rng(seed * 31 + 7), cuts = [];
+  const h = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + seed) * 43758.5453; return v - Math.floor(v); };
+  const mix = (a, b, t) => a + (b - a) * t;
+  const vn = (x, y, z) => {
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), s = v => v * v * (3 - 2 * v);
+    const u = s(x - i), v = s(y - j), w = s(z - k), L = (dj, dk) => mix(h(i, j + dj, k + dk), h(i + 1, j + dj, k + dk), u);
+    return mix(mix(L(0, 0), L(1, 0), v), mix(L(0, 1), L(1, 1), v), w);
+  };
+  for (let i = 0; i < 9; i++) cuts.push([...K.norm([r() - .5, r() * .9 - .3, r() - .5]), .72 + r() * .24]);
+  const P = g.pos;
+  for (let i = 0; i < P.length; i += 3) {
+    let x = P[i], y = P[i + 1], z = P[i + 2];
+    const k = 1 + (vn(x * 1.7, y * 1.7, z * 1.7) - .5) * .34 + (vn(x * 4.3, y * 4.3, z * 4.3) - .5) * .15 + (vn(x * 9, y * 9, z * 9) - .5) * .06;
+    x *= k; y *= k; z *= k;
+    for (const c of cuts) {
+      const e = x * c[0] + y * c[1] + z * c[2] - c[3];
+      if (e > 0) { x -= c[0] * e * .85; y -= c[1] * e * .85; z -= c[2] * e * .85; }
+    }
+    P[i] = x; P[i + 1] = y; P[i + 2] = z;
+  }
+  return g;
+}
 function disc(n, rings, notch) {
   const pos = [], idx = [];
   for (let j = 0; j <= rings; j++) for (let i = 0; i <= n; i++) {
@@ -95,6 +119,8 @@ K.MAPLES = [[-11.2, 3.4, -6.9, 2.6], [-8.6, 2.7, -8.1, 1.8], [-12.8, 2.8, -4.3, 
 const PINES = [[11.1, 3.1, -6.9, 1.8], [12.7, 2.1, -4.9, 1.3], [8.8, 2.2, -8.3, 1.3], [-12.6, 1.8, 7, 1.3], [-11, 1.2, 8.4, .9]];
 const LANTERN = [-11.7, 0, 3.7];
 
+K.leafScale = q => K.clamp(Math.sqrt(175 / q.foliage), .9, 1.9);
+
 /* ---------- เชดเดอร์ ---------- */
 /* 11=ไม้ 12=กระเบื้องหลังคา 13=กระดาษโชจิ 14=ปูน/เสื่อ
    ชนิด 0=หิน 1=ใบบัว 2=พืชน้ำ 3=ดอกบัว 4=เกสร 5=อาหาร 6=กิ่งไม้ 7=พุ่มใบ 8=ใบไม้ร่วง 9=โคมหิน 10=แสงในโคม */
@@ -144,20 +170,30 @@ void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   vec3 V = normalize(uEye - vW);
   if(dot(n,V) < 0.0) n = -n;
+  float crack = 0.0;
   if(uKind==0){
-    vec3 k = vW*5.0;
+    vec3 k = vW*7.0;
     vec3 bump = vec3(noise(k.yz), noise(k.zx+9.0), noise(k.xy+17.0)) - 0.5;
-    n = normalize(mix(n, normalize(vNs), 0.6) + bump*0.5);
+    n = normalize(mix(n, normalize(vNs), 0.3) + bump*0.75);
   }
   vec3 col = vC;
   float diff = max(dot(n, SUN), 0.0);
+  float wet = 0.0;
   if(uKind==0){
     vec2 q = vL.xz*3.0 + vL.y*2.0 + vSeed*40.0;
-    float g = fbm(q*1.6), fine = noise(q*14.0);
-    col *= 0.62 + g*0.65 + (fine-0.5)*0.28;
-    float moss = smoothstep(0.52, 0.72, fbm(q*0.9+5.0)) * smoothstep(0.35, 0.9, n.y);
-    col = mix(col, vec3(0.13,0.21,0.055)*(0.7+fine*0.8), moss*0.85);
-    if(uUnder==0) col *= mix(0.35, 1.0, smoothstep(0.0, 0.2, vW.y)); /* ขอบหินเปียก */
+    float g = fbm(q*1.6), fine = noise(q*14.0), grain = noise(vW.xz*31.0 + vW.y*23.0);
+    col *= 0.6 + g*0.7 + (fine-0.5)*0.3;
+    col = mix(col, col*vec3(1.22,1.06,0.86), smoothstep(0.45,0.7,noise(q*0.8+3.0)));   /* คราบสีสนิม */
+    float layer = noise(vec2(vW.y*16.0 + noise(vW.xz*2.0)*3.5, vSeed*20.0));          /* ชั้นหิน */
+    col *= 0.86 + layer*0.28;
+    crack = 1.0 - smoothstep(0.0, 0.05, abs(noise(q*2.3 + fine*0.5) - 0.5));           /* รอยร้าว */
+    col *= 1.0 - crack*0.42*smoothstep(0.3,0.6,noise(q*0.9+11.0));
+    col += (smoothstep(0.76,0.95,grain)*0.13 - smoothstep(0.24,0.05,grain)*0.07);      /* เกล็ดแร่ */
+    float lichen = smoothstep(0.66,0.74,noise(q*3.1+21.0)*0.7 + fine*0.3) * smoothstep(0.1,0.6,n.y);
+    col = mix(col, vec3(0.46,0.5,0.38), lichen*0.55);
+    float moss = smoothstep(0.5, 0.68, fbm(q*0.9+5.0)) * smoothstep(0.35, 0.9, n.y);
+    col = mix(col, mix(vec3(0.07,0.13,0.025), vec3(0.24,0.33,0.07), fine)*(0.7+grain*0.6), moss*0.9);
+    if(uUnder==0){ wet = 1.0 - smoothstep(0.03, 0.2, vW.y + (g-0.5)*0.09); col *= 1.0 - wet*0.6; }
   } else if(uKind==1){
     float r = length(vL.xz), a = atan(vL.z, vL.x);
     float vein = pow(abs(cos(a*9.0)), 40.0)*smoothstep(0.05,0.5,r);
@@ -200,7 +236,7 @@ void main(){
     float d = max(-vW.y, 0.0);
     lit += caustic(vW.xz, uTime)*vec3(0.35,0.55,0.45)*max(n.y,0.0)*exp(-d*0.45)*(1.0-shade);
   } else {
-    lit += pow(max(dot(reflect(-SUN,n),V),0.0), uKind==1?18.0:40.0)*(uKind==0?0.12:0.22)*(1.0-shade);
+    lit += pow(max(dot(reflect(-SUN,n),V),0.0), uKind==1?18.0:40.0)*(uKind==0?0.09+wet*0.55:0.22)*(1.0-shade);
   }
   if(uKind==10) lit = vec3(1.0,0.62,0.24)*(0.95 + 0.08*sin(uTime*5.0));
   if(uKind==13){ /* โชจิ: กระดาษเรืองแสง ตารางไม้ */
@@ -303,7 +339,7 @@ K.Pond = class {
         const th = R(0, 6.28), [x, z] = K.shorePoint(th, R(.55, .93)), s = R(.25, .75);
         items.push({ a: [x, -K.depth(x, z) + s * .2, z, R(0, 6.28)], b: [s, s * .55, s * .8, r()], c: pick(stone) });
       }
-      this.add(blob(11 + v * 7, 34, 22, .55), items, 0, true, true);
+      this.add(rock(11 + v * 7, 34, 22), items, 0, true, true);
     }
     /* กรวด (instanced) */
     const peb = [];
@@ -376,9 +412,9 @@ K.Pond = class {
       }
     };
     for (const m of K.MAPLES) cluster(leaves, m, Math.round(m[3] * m[3] * q.foliage), (x, y, z) =>
-      ({ a: [x, y, z, R(0, 6.28)], b: [R(.16, .28), R(-.5, .5), 0, r()], c: pick(red) }));
+      ({ a: [x, y, z, R(0, 6.28)], b: [R(.16, .28) * K.leafScale(q), R(-.5, .5), 0, r()], c: pick(red) }));
     for (const m of PINES) cluster(needles, m, Math.round(m[3] * m[3] * q.foliage * .5), (x, y, z) =>
-      ({ a: [x, y, z, R(0, 6.28)], b: [R(.26, .42), R(-.25, .25), 0, r()], c: pick([[.035, .13, .07], [.07, .2, .09], [.11, .25, .09]]) }));
+      ({ a: [x, y, z, R(0, 6.28)], b: [R(.26, .42) * K.leafScale(q), R(-.25, .25), 0, r()], c: pick([[.035, .13, .07], [.07, .2, .09], [.11, .25, .09]]) }));
     this.add(maple(), leaves, 7, false, true);
     this.add(tuft(), needles, 7, false, true);
 

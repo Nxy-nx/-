@@ -3,28 +3,33 @@
 const K = window.KOI;
 const $ = id => document.getElementById(id);
 
+/* every = วาดเงา/ภาพสะท้อนใหม่ทุกกี่เฟรม (mirror 0 = ปิด) */
 const QUALITY = [
-  { name: 'ต่ำ', dpr: 1, pixels: 0.8e6, under: .7, sim: 128, pebbles: 700, blades: 9, foliage: 70, shadow: 1024 },
-  { name: 'กลาง', dpr: 1.5, pixels: 1.8e6, under: .8, sim: 180, pebbles: 1600, blades: 14, foliage: 120, shadow: 2048 },
-  { name: 'สูง', dpr: 2, pixels: 3.7e6, under: 1, sim: 232, pebbles: 2800, blades: 20, foliage: 175, shadow: 2048, msaa: 4 },
-  { name: '4K', dpr: 3, pixels: 8.3e6, under: 1, sim: 256, pebbles: 4600, blades: 24, foliage: 260, shadow: 4096, msaa: 4, supersample: true }
+  { name: 'ต่ำ', dpr: 1, pixels: 0.7e6, under: .7, sim: 112, pebbles: 450, blades: 6, foliage: 28, shadow: 1024, shadowEvery: 6, mirrorEvery: 0 },
+  { name: 'กลาง', dpr: 1.25, pixels: 1.5e6, under: .75, sim: 144, pebbles: 1000, blades: 10, foliage: 55, shadow: 1024, shadowEvery: 3, mirrorEvery: 3 },
+  { name: 'สูง', dpr: 2, pixels: 3.0e6, under: .9, sim: 200, pebbles: 2200, blades: 16, foliage: 120, shadow: 2048, shadowEvery: 2, mirrorEvery: 2, msaa: 4 },
+  { name: '4K', dpr: 3, pixels: 8.3e6, under: 1, sim: 232, pebbles: 3600, blades: 22, foliage: 200, shadow: 2048, shadowEvery: 2, mirrorEvery: 2, msaa: 4, supersample: true }
 ];
 
 const canvas = $('pond');
 const coarse = matchMedia('(pointer: coarse)').matches;
 const small = Math.min(screen.width, screen.height) < 700;
 const cores = navigator.hardwareConcurrency || 4;
-const startLevel = small || coarse ? 1 : cores >= 4 ? 3 : 2;
+/* เริ่มเบาไว้ก่อน แล้วให้โหมดอัตโนมัติปรับขึ้นถ้าเครื่องไหว (4K ต้องเลือกเอง) */
+const startLevel = small || cores <= 4 ? 0 : 1;
+const autoMax = small || coarse ? 1 : 2;
+const saved = (() => { try { return localStorage.getItem('koiQuality'); } catch (e) { return null; } })();
+const savedLevel = ['0', '1', '2', '3'].includes(saved) ? +saved : null;
 
 const app = {
-  settings: { quality: 'auto', ripple: 1 },
-  level: startLevel, food: [], lure: { x: 0, z: 0, t: 0 }, scare: [0, 0], time: 0,
+  settings: { quality: savedLevel === null ? 'auto' : saved, ripple: 1 },
+  level: savedLevel === null ? startLevel : savedLevel, food: [], lure: { x: 0, z: 0, t: 0 }, scare: [0, 0], time: 0,
   camera: new K.Camera(), audio: new K.Audio()
 };
 K.app = app;
 
 let gl, scene, mirror, raf = 0, last = 0, lost = false, ready = false;
-let leafClock = 2, frames = 0, fpsClock = 0, slow = 0, fast = 0, ceiling = 3;
+let leafClock = 2, frames = 0, fpsClock = 0, fast = 0, ceiling = 2, frameNo = 0, stale = true, warmup = true;
 
 function fail(msg) {
   $('loading').classList.remove('done');
@@ -78,6 +83,7 @@ function makeTargets() {
   if (scene) { scene.dispose(); mirror.dispose(); }
   scene = target(1, ...size(q.under), q.msaa);
   mirror = target(2, ...size(.5));
+  stale = true; /* ต้องวาดเงาและภาพสะท้อนใหม่ */
   if (!K.light || K.light.size !== q.shadow) { if (K.light) K.light.dispose(); K.light = K.makeShadow(gl, q.shadow); }
 }
 
@@ -208,13 +214,18 @@ function render() {
   unbind(); /* กัน feedback loop */
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
 
+  const q = QUALITY[app.level];
+  frameNo++;
+
   /* 1) เงาจากดวงอาทิตย์ */
-  shadowUnit(L.dummy);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, L.fbo);
-  gl.viewport(0, 0, L.size, L.size);
-  gl.clear(gl.DEPTH_BUFFER_BIT);
-  app.pond.drawObjects(false, L.vp, t, c.eye, app.water, true);
-  app.school.draw(L.vp, c.eye, t, true);
+  if (stale || frameNo % q.shadowEvery === 0) {
+    shadowUnit(L.dummy);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, L.fbo);
+    gl.viewport(0, 0, L.size, L.size);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    app.pond.drawObjects(false, L.vp, t, c.eye, app.water, true);
+    app.school.draw(L.vp, c.eye, t, true);
+  }
   shadowUnit(L.map);
 
   /* 2) ใต้น้ำ */
@@ -228,13 +239,16 @@ function render() {
   scene.resolve();
 
   /* 3) ภาพสะท้อน: พลิกแกน y */
-  const flip = c.vp.slice();
-  for (let i = 4; i < 8; i++) flip[i] = -flip[i];
-  gl.bindFramebuffer(gl.FRAMEBUFFER, mirror.fb);
-  gl.viewport(0, 0, mirror.w, mirror.h);
-  gl.clearColor(0, 0, 0, 0);
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  app.pond.drawObjects(false, flip, t, [c.eye[0], -c.eye[1], c.eye[2]], app.water);
+  if (stale || (q.mirrorEvery && frameNo % q.mirrorEvery === 1)) {
+    const flip = c.vp.slice();
+    for (let i = 4; i < 8; i++) flip[i] = -flip[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, mirror.fb);
+    gl.viewport(0, 0, mirror.w, mirror.h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (q.mirrorEvery) app.pond.drawObjects(false, flip, t, [c.eye[0], -c.eye[1], c.eye[2]], app.water);
+  }
+  stale = false;
 
   /* 4) ผิวน้ำ แล้ววัตถุเหนือน้ำ */
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -265,18 +279,22 @@ function tick(dt) {
 
 function autoQuality(raw) {
   frames++; fpsClock += raw;
-  if (fpsClock < 2) return;
+  if (fpsClock < 1.5) return;
   app.fps = frames / fpsClock; frames = 0; fpsClock = 0;
   $('fps').textContent = `${Math.round(app.fps)} FPS · ${QUALITY[app.level].name} · ${canvas.width}×${canvas.height}`;
+  if (warmup) { warmup = false; return; } /* ช่วงแรกหลังโหลดยังไม่นิ่ง */
   if (app.settings.quality !== 'auto') return;
-  slow = app.fps < 38 ? slow + 1 : 0;
-  fast = app.fps > 56 ? fast + 1 : 0;
-  if (slow >= 2 && app.level > 0) { ceiling = app.level - 1; setLevel(app.level - 1); slow = 0; }
-  else if (fast >= 6 && app.level < Math.min(ceiling, startLevel)) { setLevel(app.level + 1); fast = 0; }
+  fast = app.fps > 55 ? fast + 1 : 0;
+  if (app.fps < 45 && app.level > 0) {
+    const next = app.fps < 25 ? 0 : app.level - 1;
+    ceiling = next; setLevel(next); warmup = true;
+  } else if (fast >= 6 && app.level < Math.min(ceiling, autoMax)) { setLevel(app.level + 1); fast = 0; warmup = true; }
 }
 
 function loop(now) {
   raf = requestAnimationFrame(loop);
+  /* จอ 120/144Hz ไม่ต้องวาดถี่ขนาดนั้น ลดความร้อนและโหลด GPU */
+  if (last && now - last < 12.5) return;
   const raw = last ? (now - last) / 1000 : 1 / 60;
   last = now;
   if (lost) return;
@@ -302,7 +320,6 @@ function showFish(f) {
   $('fishName').textContent = f.name;
   $('fishVariety').textContent = v.name;
   $('fishDesc').textContent = v.desc;
-  [...$('swatches').children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === f.type)));
   $('fishMeta').textContent = `ความยาว ${Math.round(f.size * 26)} ซม. · อายุ ${f.age} ปี (ข้อมูลจำลอง)`;
   $('settings').hidden = true;
   $('settingsBtn').setAttribute('aria-expanded', 'false');
@@ -312,12 +329,80 @@ const SWATCH = ['linear-gradient(135deg,#f2eee2 50%,#d63316 50%)', 'conic-gradie
   'conic-gradient(#111 0 40%,#d63316 0 75%,#f2eee2 0)', '#f2a20c', '#d6dde0', 'linear-gradient(#4a6c92 55%,#d8501c 55%)',
   'conic-gradient(#f43,#fc3,#3c8,#39f,#a4e,#f43)'];
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+const css = c => `rgb(${c.map(v => Math.round(v * 255)).join(',')})`;
+let inkFish = null; /* ปลาที่กำลังแก้สีในเมนู (null = ทุกตัว) */
+
+const dot = f => f.type === 6 ? `linear-gradient(135deg,${css(f.c1)} 50%,${css(f.c2)} 50%)` : SWATCH[f.type];
+
+/* ภาพตัวอย่างปลาแบบมองจากด้านบน */
+function drawKoi() {
+  const cv = $('koiPreview'), x = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const f = inkFish || app.school.list[0];
+  const C = { w: '#f2eee2', r: '#d63316', k: '#141418' };
+  const looks = [
+    ['w', [[330, 85, 30, 'r'], [250, 78, 44, 'r'], [160, 92, 30, 'r']]],
+    ['w', [[320, 82, 26, 'r'], [235, 90, 42, 'r'], [280, 60, 17, 'k'], [185, 72, 20, 'k'], [140, 95, 14, 'k']]],
+    ['k', [[345, 75, 26, 'w'], [285, 100, 36, 'r'], [205, 68, 36, 'w'], [160, 98, 30, 'r']]],
+    ['#f2a20c', []], ['#d6dde0', []],
+    ['#4a6c92', [[340, 120, 34, '#d8501c'], [260, 132, 34, '#d8501c'], [340, 50, 34, '#d8501c'], [260, 38, 34, '#d8501c'], [385, 85, 24, '#dfe6ea']]]
+  ];
+  const look = f.type === 6 ? [css(f.c1), [[325, 84, 34, css(f.c2)], [235, 76, 44, css(f.c2)], [155, 92, 26, css(f.c2)]]] : looks[f.type];
+  const base = C[look[0]] || look[0];
+  x.clearRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(190,230,220,.16)'; x.lineWidth = 1.5;
+  for (const rr of [70, 112, 160, 205]) { x.beginPath(); x.ellipse(W / 2, H / 2, rr, rr * .38, 0, 0, 7); x.stroke(); }
+  const body = new Path2D('M405 85C400 56 360 46 300 46C220 46 160 68 105 80L105 90C160 102 220 124 300 124C360 124 400 114 405 85Z');
+  x.fillStyle = base; x.globalAlpha = .62;
+  x.fill(new Path2D('M112 85C80 60 55 42 24 40C48 62 52 74 46 85C52 96 48 108 24 130C55 128 80 110 112 85Z'));
+  for (const s of [-1, 1]) {
+    x.beginPath(); x.moveTo(318, 85 + s * 34); x.quadraticCurveTo(300, 85 + s * 82, 250, 85 + s * 74);
+    x.quadraticCurveTo(272, 85 + s * 52, 282, 85 + s * 34); x.fill();
+  }
+  x.globalAlpha = 1; x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 16; x.shadowOffsetY = 8; x.fill(body);
+  x.shadowColor = 'transparent'; x.save(); x.clip(body);
+  for (const [px, py, pr, c] of look[1]) {
+    x.fillStyle = C[c] || c; x.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const a = i / 24 * Math.PI * 2, k = pr * (1 + .2 * Math.sin(a * 3 + px) + .12 * Math.sin(a * 5 + py));
+      x[i ? 'lineTo' : 'moveTo'](px + Math.cos(a) * k * 1.15, py + Math.sin(a) * k);
+    }
+    x.fill();
+  }
+  x.strokeStyle = 'rgba(0,0,0,.14)'; x.lineWidth = 1;
+  for (let i = 0; i < 17; i++) for (let j = 0; j < 8; j++) {
+    x.beginPath(); x.arc(130 + i * 13.5, 49 + j * 11 + (i % 2) * 5.5, 8, -1.1, 1.1); x.stroke();
+  }
+  const g = x.createLinearGradient(0, 46, 0, 124);
+  g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(.45, 'rgba(255,255,255,.2)'); g.addColorStop(1, 'rgba(0,0,0,.42)');
+  x.fillStyle = g; x.fillRect(100, 40, 320, 90); x.restore();
+  x.fillStyle = '#0b0b0d';
+  for (const s of [-1, 1]) { x.beginPath(); x.arc(380, 85 + s * 22, 4.5, 0, 7); x.fill(); }
+  $('koiLabel').textContent = inkFish ? `${inkFish.name} · ${K.VARIETIES[inkFish.type].name}` : 'ทุกตัวในบ่อ';
+}
+function syncFishMenu() {
+  const list = app.school.list;
+  if (inkFish && !list.includes(inkFish)) inkFish = null;
+  const box = $('fishPick'), keep = box.scrollLeft;
+  box.textContent = '';
+  for (const f of [null, ...list]) {
+    const b = document.createElement('button'), i = document.createElement('i'), s = document.createElement('span');
+    b.type = 'button'; b.setAttribute('aria-pressed', String(f === inkFish));
+    i.style.background = f ? dot(f) : SWATCH[6]; s.textContent = f ? f.name : 'ทุกตัว';
+    b.append(i, s);
+    b.onclick = () => { inkFish = f; app.school.selected = f; syncFishMenu(); };
+    box.appendChild(b);
+  }
+  box.scrollLeft = keep;
+  [...$('swatches').children].forEach((b, i) =>
+    b.setAttribute('aria-pressed', String(inkFish ? i === inkFish.type : list.every(f => f.type === i))));
+  drawKoi();
+}
 function paint(type) {
-  const f = app.school.selected;
-  if (!f) return;
-  f.type = type;
-  if (type === 6) { f.c1 = rgb($('color1').value); f.c2 = rgb($('color2').value); }
-  showFish(f);
+  for (const f of inkFish ? [inkFish] : app.school.list) {
+    f.type = type;
+    if (type === 6) { f.c1 = rgb($('color1').value); f.c2 = rgb($('color2').value); }
+  }
+  syncFishMenu();
 }
 function recolorAll() {
   const hue = () => { const h = Math.random() * 6; return [0, 4, 2].map(o => K.clamp(Math.abs((h + o) % 6 - 3) - 1, 0, 1) * .85 + .05); };
@@ -326,10 +411,17 @@ function recolorAll() {
     f.seed = Math.random();
     f.c1 = Math.random() < .5 ? [.95, .93, .88] : [.04, .04, .06]; f.c2 = hue();
   }
-  hideFish(); toast('เปลี่ยนสีปลาทั้งบ่อแล้ว');
+  syncFishMenu(); toast('เปลี่ยนสีปลาทั้งบ่อแล้ว');
+}
+function showTab(name) {
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  document.querySelectorAll('[data-page]').forEach(p => { p.hidden = p.dataset.page !== name; });
+  app.school.selected = name === 'fish' ? inkFish : null;
+  if (name === 'fish') syncFishMenu();
 }
 function hideFish() { $('fishCard').hidden = true; if (app.school) app.school.selected = null; }
 app.closePanels = all => {
+  if (app.school) app.school.selected = null;
   $('settings').hidden = true; $('settingsBtn').setAttribute('aria-expanded', 'false');
   if (all) { hideFish(); document.body.classList.remove('clean'); }
 };
@@ -337,6 +429,7 @@ app.toggleSettings = () => {
   const open = $('settings').hidden;
   hideFish();
   $('settings').hidden = !open;
+  if (open) showTab(document.querySelector('[data-tab][aria-selected="true"]').dataset.tab);
   $('settingsBtn').setAttribute('aria-expanded', String(open));
   document.body.classList.remove('clean');
 };
@@ -363,14 +456,25 @@ app.toggleFullscreen = async () => {
 };
 
 function bindUI() {
+  $('quality').value = app.settings.quality;
   K.VARIETIES.forEach(v => {
     const b = document.createElement('button');
     b.type = 'button'; b.style.background = SWATCH[v.id]; b.title = v.name; b.setAttribute('aria-label', v.name);
     b.onclick = () => paint(v.id);
+    const i = document.createElement('i'), s = document.createElement('span');
+    b.style.background = ''; i.style.background = SWATCH[v.id]; s.textContent = v.id === 6 ? 'กำหนดเอง' : v.name.split(' ')[0];
+    b.append(i, s);
     $('swatches').appendChild(b);
   });
   $('color1').oninput = $('color2').oninput = () => paint(6);
   $('recolorBtn').onclick = recolorAll;
+  document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+  $('paintBtn').onclick = () => {
+    inkFish = app.school.selected;
+    if ($('settings').hidden) app.toggleSettings();
+    showTab('fish');
+    $('fishPick').querySelector('[aria-pressed="true"]').scrollIntoView({ block: 'nearest', inline: 'center' });
+  };
   $('leafBtn').onclick = () => app.shake();
   $('soundBtn').onclick = app.toggleSound;
   $('settingsBtn').onclick = app.toggleSettings;
@@ -390,11 +494,12 @@ function bindUI() {
   }
   $('quality').onchange = e => {
     app.settings.quality = e.target.value;
-    slow = fast = 0; ceiling = 3;
+    fast = 0; ceiling = 2; warmup = true;
+    try { localStorage.setItem('koiQuality', e.target.value); } catch (err) { /* โหมดส่วนตัว */ }
     setLevel(e.target.value === 'auto' ? startLevel : +e.target.value);
   };
   $('count').oninput = e => {
-    app.school.setCount(+e.target.value); hideFish(); syncCount();
+    app.school.setCount(+e.target.value); hideFish(); syncCount(); inkFish = null;
   };
   $('ripple').oninput = e => { app.settings.ripple = +e.target.value; };
   $('volume').oninput = e => app.audio.setVolume(+e.target.value);
