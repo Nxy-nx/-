@@ -22,6 +22,17 @@ const apply = () => {
 apply();
 
 let cv, ctx, drops = [], acc = 0;
+const makeDrop = (w, h) => {
+  const depth = K.rand(0.55, 1.25);
+  return {
+    x: K.rand(-24, w + 24), y: K.rand(-h, h),
+    len: K.rand(10, 25) * depth,
+    speed: K.rand(520, 850) * depth,
+    drift: K.rand(55, 115) * depth,
+    width: 0.55 + depth * 0.55,
+    alpha: K.rand(0.10, 0.23) * depth
+  };
+};
 K.weather = {
   state,
   set(key, value) {
@@ -33,31 +44,65 @@ K.weather = {
     for (const key of ['tint', 'fogColor']) E[key] = E[key].map((v, i) => v + (goal[key][i] - v) * k);
     E.sun += (goal.sun - E.sun) * k; E.fog += (goal.fog - E.fog) * k;
     state.rain += (goal.rain - state.rain) * k;
-    acc += dt * 45 * state.rain;
+
+    /* Rainfall creates individual impulses; each impulse then travels as a ring wave. */
+    const intensity = state.rain;
+    acc += dt * 76 * intensity;
     while (acc >= 1) {
       acc--;
-      const [x, z] = K.shorePoint(K.rand(0, 6.28), Math.sqrt(Math.random()) * .98);
-      app.water.drop(x, z, .2, .03);
+      const [x, z] = K.shorePoint(K.rand(0, 6.28), Math.sqrt(Math.random()) * .985);
+      const radius = K.rand(0.24, 0.42);
+      const strength = K.rand(0.055, 0.095) * (0.55 + intensity * 0.55);
+      app.water.drop(x, z, radius, strength);
     }
   },
-  /* เส้นฝนวาดบน canvas 2D ซ้อนด้านบน */
+  /* Layered streaks on the camera plus world-space ring waves on the pond. */
   draw(dt) {
     cv = cv || document.getElementById('rain');
-    const on = state.rain > .03;
+    const on = state.rain > 0.03;
     cv.hidden = !on;
     if (!on) return;
-    const w = cv.clientWidth, h = cv.clientHeight;
-    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; drops = []; }
-    ctx = cv.getContext('2d');
-    while (drops.length < Math.min(420, w * h / 3500)) drops.push([K.rand(0, w * 1.1), K.rand(-h, h), K.rand(14, 30)]);
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = `rgba(200,222,235,${.32 * state.rain})`; ctx.lineWidth = 1.1; ctx.beginPath();
-    for (const d of drops) {
-      d[1] += dt * d[2] * 45; d[0] -= dt * d[2] * 7;
-      if (d[1] > h) { d[1] = K.rand(-80, 0); d[0] = K.rand(0, w * 1.1); }
-      ctx.moveTo(d[0], d[1]); ctx.lineTo(d[0] - d[2] * .16, d[1] + d[2]);
+
+    const w = Math.max(1, cv.clientWidth), h = Math.max(1, cv.clientHeight);
+    const app = K.app;
+    const pixelMode = !!(app && app.settings.pixelMode);
+    const pixelSize = app ? app.settings.pixelSize : 3;
+    const pixelScale = pixelMode ? [0.88, 0.74, 0.60, 0.47, 0.36][pixelSize - 1] : 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5) * pixelScale;
+    const bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
+    if (cv.width !== bw || cv.height !== bh) {
+      cv.width = bw; cv.height = bh;
+      drops = [];
     }
-    ctx.stroke();
+    cv.classList.toggle('pixelated', pixelMode);
+    ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const target = Math.min(760, Math.round(w * h / 2600 * (0.55 + state.rain * 0.75)));
+    while (drops.length < target) drops.push(makeDrop(w, h));
+    while (drops.length > target) drops.pop();
+
+    ctx.clearRect(0, 0, w, h);
+    for (const d of drops) {
+      d.y += dt * d.speed;
+      d.x -= dt * d.drift;
+      if (d.y > h + 32 || d.x < -40) Object.assign(d, makeDrop(w, h), { y: K.rand(-90, -12) });
+      ctx.strokeStyle = `rgba(205,226,238,${d.alpha * state.rain})`;
+      ctx.lineWidth = d.width;
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - d.len * 0.10, d.y + d.len);
+      ctx.stroke();
+    }
+
+    /* A faint wet-air veil makes the downpour read as weather, not a line filter. */
+    if (state.rain > 0.35) {
+      const veil = ctx.createLinearGradient(0, 0, 0, h);
+      veil.addColorStop(0, 'rgba(145,180,195,0.015)');
+      veil.addColorStop(1, `rgba(90,130,148,${0.045 * state.rain})`);
+      ctx.fillStyle = veil;
+      ctx.fillRect(0, 0, w, h);
+    }
   }
 };
 })();

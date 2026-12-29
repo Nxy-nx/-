@@ -11,9 +11,19 @@ void main(){
 const FS = `
 in vec2 vUv;
 uniform sampler2D uUnder, uRefl; uniform highp sampler2D uRipple;
-uniform mat4 uInv, uVP; uniform vec3 uEye; uniform float uTime;
+uniform mat4 uInv, uVP; uniform vec3 uEye; uniform float uTime, uRain;
 uniform vec2 uHalf, uTexel;
 out vec4 o;
+float rainPulse(vec2 p, float t){
+  vec2 cell = floor(p * 1.35);
+  vec2 local = fract(p * 1.35) - 0.5;
+  float phase = fract(t * 1.25 + hash(cell));
+  float dist = length(local);
+  float ringDelta = (dist - phase * 0.70) * 25.0;
+  float ring = exp(-ringDelta * ringDelta) * (1.0 - phase);
+  float dimple = exp(-dist * dist * 62.0) * (1.0 - smoothstep(0.0, 0.18, phase));
+  return (ring * 0.024 - dimple * 0.013);
+}
 float wind(vec2 p){
   float t = uTime;
   float gust = 0.55 + 0.9*noise(p*0.16 - vec2(t*0.09, t*0.05));
@@ -45,6 +55,14 @@ void main(){
   const float e = 0.09;
   float w0 = wind(P.xz);
   slope += vec2(wind(P.xz+vec2(e,0))-w0, wind(P.xz+vec2(0,e))-w0)/e;
+  /* Fine concentric rings from countless tiny rain impacts across the pond. */
+  if (uRain > 0.02) {
+    float rL = rainPulse(P.xz-vec2(e,0.0), uTime);
+    float rR = rainPulse(P.xz+vec2(e,0.0), uTime);
+    float rD = rainPulse(P.xz-vec2(0.0,e), uTime);
+    float rU = rainPulse(P.xz+vec2(0.0,e), uTime);
+    slope += vec2(rR-rL, rU-rD) / (2.0*e) * uRain;
+  }
   vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
 
   /* หักเห: เลื่อนภาพใต้น้ำตามความชันของผิวน้ำ */
@@ -79,6 +97,10 @@ void main(){
   float spark = smoothstep(0.62,0.9, noise(P.xz*9.0 + uTime*1.4));
   col += uSunI*vec3(1.0,0.92,0.74)*(pow(spec,1800.0)*1.1 + pow(spec,90.0)*0.03 + pow(spec,40.0)*spark*0.22)*open;
   col += vec3(0.22,0.4,0.46)*clamp(length(slope)-0.08, 0.0, 0.5)*0.4;
+  if (uRain > 0.02) {
+    float rainGlint = max(0.0, rainPulse(P.xz, uTime)) * 26.0 * uRain;
+    col += vec3(0.30,0.48,0.52) * rainGlint;
+  }
   col *= 1.0 - smoothstep(0.9,1.08,r)*0.55;
   vec2 vg = vUv - 0.5;
   o = vec4(grade(col*1.18 + vec3(0.002,0.006,0.005))*(1.0 - dot(vg,vg)*0.22), 1.0);
@@ -113,11 +135,16 @@ K.Water = class {
   drop(x, z, radius, strength) {
     const [cx, cy] = this.cell(x, z);
     const rc = Math.max(1.5, radius / (this.halfX * 2) * this.w);
-    for (let j = Math.max(1, Math.floor(cy - rc)); j <= Math.min(this.h - 2, Math.ceil(cy + rc)); j++)
-      for (let i = Math.max(1, Math.floor(cx - rc)); i <= Math.min(this.w - 2, Math.ceil(cx + rc)); i++) {
-        const d = Math.hypot(i - cx, j - cy) / rc;
-        if (d < 1) this.cur[j * this.w + i] -= strength * (.5 + .5 * Math.cos(d * Math.PI));
-      }
+    const x0 = Math.max(1, Math.floor(cx - rc)), x1 = Math.min(this.w - 2, Math.ceil(cx + rc));
+    const y0 = Math.max(1, Math.floor(cy - rc)), y1 = Math.min(this.h - 2, Math.ceil(cy + rc));
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+      const d = Math.hypot(i - cx, j - cy) / rc;
+      if (d >= 1.15) continue;
+      /* A small central dimple plus a raised outer lip creates a readable ring wave. */
+      const center = Math.exp(-d * d * 12.0);
+      const rim = Math.exp(-Math.pow((d - 0.68) / 0.18, 2.0));
+      this.cur[j * this.w + i] += strength * (rim * 0.42 - center * 0.82);
+    }
   }
   height(x, z) {
     const [cx, cy] = this.cell(x, z);
@@ -143,7 +170,7 @@ K.Water = class {
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.w, this.h, gl.RED, gl.FLOAT, this.cur);
   }
-  draw(underTex, reflTex, vp, inv, eye, t) {
+  draw(underTex, reflTex, vp, inv, eye, t, rain = 0) {
     const gl = this.gl, P = this.prog;
     gl.useProgram(P.p);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
@@ -156,6 +183,7 @@ K.Water = class {
     gl.uniformMatrix4fv(P.u.uVP, false, vp);
     gl.uniform3fv(P.u.uEye, eye);
     gl.uniform1f(P.u.uTime, t);
+    gl.uniform1f(P.u.uRain, rain);
     gl.uniform2f(P.u.uHalf, this.halfX, this.halfZ);
     gl.uniform2f(P.u.uTexel, 1 / this.w, 1 / this.h);
     gl.bindVertexArray(this.vao);

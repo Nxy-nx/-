@@ -20,9 +20,15 @@ const startLevel = small || cores <= 4 ? 0 : 1;
 const autoMax = small || coarse ? 1 : 2;
 const saved = (() => { try { return localStorage.getItem('koiQuality'); } catch (e) { return null; } })();
 const savedLevel = ['0', '1', '2', '3'].includes(saved) ? +saved : null;
+const savedPixelMode = (() => { try { return localStorage.getItem('koiPixelMode') === '1'; } catch (e) { return false; } })();
+const savedPixelSize = (() => {
+  try { const n = Number(localStorage.getItem('koiPixelSize')); return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 3; }
+  catch (e) { return 3; }
+})();
+const PIXEL_SCALES = [0.88, 0.74, 0.60, 0.47, 0.36];
 
 const app = {
-  settings: { quality: savedLevel === null ? 'auto' : saved, ripple: 1 },
+  settings: { quality: savedLevel === null ? 'auto' : saved, ripple: 1, pixelMode: savedPixelMode, pixelSize: savedPixelSize },
   level: savedLevel === null ? startLevel : savedLevel, food: [], lure: { x: 0, z: 0, t: 0 }, scare: [0, 0], time: 0,
   camera: new K.Camera(), audio: new K.Audio()
 };
@@ -77,8 +83,11 @@ function makeTargets() {
   const cw = Math.max(1, canvas.clientWidth), ch = Math.max(1, canvas.clientHeight);
   /* โหมด 4K เรนเดอร์ 8.3 ล้านพิกเซลเสมอ แม้จอจะเล็กกว่า (supersampling) */
   let s = q.supersample ? Math.sqrt(q.pixels / (cw * ch)) : Math.min(window.devicePixelRatio || 1, q.dpr, Math.sqrt(q.pixels / (cw * ch)));
+  /* Pixel mode changes the actual WebGL drawing buffer, not a fake CSS filter. */
+  if (app.settings.pixelMode) s *= PIXEL_SCALES[app.settings.pixelSize - 1];
   s = Math.min(s, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) / Math.max(cw, ch));
   canvas.width = Math.max(1, Math.round(cw * s)); canvas.height = Math.max(1, Math.round(ch * s));
+  canvas.classList.toggle('pixelated', app.settings.pixelMode);
   const size = k => [Math.max(1, Math.round(canvas.width * k)), Math.max(1, Math.round(canvas.height * k))];
   if (scene) { scene.dispose(); mirror.dispose(); }
   scene = target(1, ...size(q.under), q.msaa);
@@ -255,7 +264,7 @@ function render() {
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.disable(gl.DEPTH_TEST);
-  app.water.draw(scene.tex, mirror.tex, c.vp, c.inv, c.eye, t);
+  app.water.draw(scene.tex, mirror.tex, c.vp, c.inv, c.eye, t, K.weather.state.rain);
   gl.enable(gl.DEPTH_TEST);
   app.pond.drawObjects(false, c.vp, t, c.eye, app.water);
 }
@@ -457,6 +466,10 @@ app.toggleFullscreen = async () => {
 
 function bindUI() {
   $('quality').value = app.settings.quality;
+  $('pixelMode').checked = app.settings.pixelMode;
+  $('pixelSize').value = app.settings.pixelSize;
+  $('pixelSize').disabled = !app.settings.pixelMode;
+  $('pixelSizeOut').textContent = ['ละเอียด', 'นุ่ม', 'กลาง', 'ย้อนยุค', 'หยาบ'][app.settings.pixelSize - 1];
   K.VARIETIES.forEach(v => {
     const b = document.createElement('button');
     b.type = 'button'; b.style.background = SWATCH[v.id]; b.title = v.name; b.setAttribute('aria-label', v.name);
@@ -497,6 +510,23 @@ function bindUI() {
     fast = 0; ceiling = 2; warmup = true;
     try { localStorage.setItem('koiQuality', e.target.value); } catch (err) { /* โหมดส่วนตัว */ }
     setLevel(e.target.value === 'auto' ? startLevel : +e.target.value);
+  };
+  $('pixelMode').onchange = e => {
+    app.settings.pixelMode = e.target.checked;
+    $('pixelSize').disabled = !app.settings.pixelMode;
+    try { localStorage.setItem('koiPixelMode', app.settings.pixelMode ? '1' : '0'); } catch (err) { /* โหมดส่วนตัว */ }
+    makeTargets();
+    toast(app.settings.pixelMode ? 'เปิดโหมดพิกเซลแล้ว' : 'กลับสู่ภาพเนียนแล้ว');
+  };
+  $('pixelSize').oninput = e => {
+    app.settings.pixelSize = +e.target.value;
+    $('pixelSizeOut').textContent = ['ละเอียด', 'นุ่ม', 'กลาง', 'ย้อนยุค', 'หยาบ'][app.settings.pixelSize - 1];
+  };
+  $('pixelSize').onchange = e => {
+    app.settings.pixelSize = +e.target.value;
+    try { localStorage.setItem('koiPixelSize', String(app.settings.pixelSize)); } catch (err) { /* โหมดส่วนตัว */ }
+    if (app.settings.pixelMode) makeTargets();
+    toast(`ระดับพิกเซล: ${$('pixelSizeOut').textContent}`);
   };
   $('count').oninput = e => {
     app.school.setCount(+e.target.value); hideFish(); syncCount(); inkFish = null;
